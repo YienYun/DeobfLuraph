@@ -24,6 +24,29 @@ accounted for below.
 | `RideAPet.studio_loader.luau` | 25 | — | paste-ready loader for `--studio` (port 34880) | written by the engine |
 | `StealAnEggg.luarmor.json` | — | — | the Luarmor report the run wrote next to the output | — |
 
+## Two Blox Fruits samples (2026-11-04)
+
+A different family, from a different place, tested on request: `Blossom/v9.3.luau`
+(`bloxfruitsnokey/Blossom`) and `BloxFruits.lua` (`teddyhubdev/diepvy`). Neither is
+a single script, and neither lifts like the Chilli set.
+
+| file | lines | obfuscator | what it is |
+|---|---|---|---|
+| `BlossomLoader.luau` | 33 | Luraph v14.9 | **complete**: the sample is a loader. Lifted, it is the two `loadstring(game:HttpGet(...))()` calls and the UI tabs it builds |
+| `BlossomCore.luau` | 46 | Luraph v14.9 | **partial**: the cheat itself (1.1 MB) fetched by that loader. The lift decodes the global setup (`FARM_RANGE`, `Root`, the service handles, the flags) and stops at `numeric for with symbolic bounds` at `0:2216` |
+| `DiepvyBloxFruits.luau` | 17 | Luraph v15 | **partial**: 2.8 MB, 0.80 detection confidence. The run gets as far as `getrawmetatable(game)` and stops at `instruction keeps re-decoding itself` (`161:109`) |
+
+The chain for Blossom is three files, not one:
+
+    Blossom/v9.3.luau          Luraph v14.9  -> lifts completely (the loader)
+      +-> core.luau            1.1 MB        -> Luraph v14.9 again (the cheat)
+      +-> Blossom/ui.luau      121 KB        -> plain Luau, nothing to deobfuscate
+
+`BlossomCore.luau` is honest about where it stops: the `-- devirt:` comments name
+the construct and its pc. Both partial files still compile (`luac` 10/10) and
+have no unresolved register reads, so they are readable evidence of what the VM
+decoded — not a runnable cheat, and not presented as one.
+
 Not delivered, with the reason:
 
 | input | why |

@@ -840,6 +840,31 @@ table above was measured.
    `1276% of the decoded window` on `Steal-a-Brainrot`. It now prints the count
    and the summed windows next to it instead of a fraction.
 
+### Two walls the Blox Fruits samples hit
+
+Both samples from 2026-11-04 stop early, and neither stop is a budget problem --
+raising `max_stmts` from 250k to 2M and `--timeout` to 1200 changes the file by
+zero bytes. They are two different walls:
+
+**v14.9: `numeric for with symbolic bounds` (`luasym.py:1154`).** The decoded
+top-level of `core.luau` is straight-line global setup and the lift follows it
+for 46 statements, then meets `for i = a, b` where the bounds are proxies and
+the interpreter has no value for them. `_need_jreg(a, b, c)` asks the walk for a
+register domain and gets none. Everything past that point is un-decoded, so the
+46 lines are the real beginning of the script and nothing after it.
+
+**v15: `instruction keeps re-decoding itself` (`stepper.py:791`).** The stepper
+tries a self-modifying instruction eight times; if the decode is still moving on
+the eighth pass it gives up rather than guess. `BloxFruits.lua` reaches
+`getrawmetatable(game)` at `161:109` and stops there. This is a VM variant the
+model does not have, not a limit of the trace: the run itself continues.
+
+Same lesson as the Chilli set, from the other side: the mapper and the lift are
+only as good as the shapes they have seen, and a new build's *silence* (a file
+that is merely short) can mean either a finished job or a wall. Both partial
+files carry `-- devirt:` comments naming the wall and its pc so the difference is
+visible without re-running anything.
+
 ### The offline executor's filesystem has to round-trip
 
 Two `BloxFruits` samples this week both stopped before they had run any of

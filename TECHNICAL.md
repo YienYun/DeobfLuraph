@@ -840,6 +840,37 @@ table above was measured.
    `1276% of the decoded window` on `Steal-a-Brainrot`. It now prints the count
    and the summed windows next to it instead of a fraction.
 
+### The offline executor's filesystem has to round-trip
+
+Two `BloxFruits` samples this week both stopped before they had run any of
+themselves, and both stops were the same mistake in `runtime/envlog.luau`: the
+executor's filesystem only *logged* writes. `writefile` emitted
+`writefile(path, "{}")` into the trace and stored nothing, `readfile` answered a
+path it had never seen with an expression proxy, and `isfile`/`isfolder` said
+false for a folder the script had just made.
+
+That is not a small fidelity gap, because the commonest shape in a hub is:
+
+    isfolder(dir) or makefolder(dir)
+    local saved = readfile(dir .. "/" .. player.Name .. ".json")   -- in a pcall
+    ... defaults, writefile(path, JSONEncode(defaults)), readfile again ...
+
+With proxies coming back from the reads, `JSONDecode` answered a userdata and the
+hub died three frames away on `string.sub(userdata)` — an error that points at
+the wrong line and says nothing about the file. Teddy Hub's diepvy build stopped
+at `[Teddy Hub] Failed to read settings after saving defaults`.
+
+The runtime now keeps `CFG.fs` / `CFG.dirs`, so a write is readable, a made
+folder exists, `listfiles` lists, `appendfile` appends and `delfile` deletes;
+`readfile` of a path nobody wrote **raises** (`readfile: no such file or
+directory`), which is what an executor does and what puts the failure back inside
+the script's own pcall. Paths are keyed on their *expanded expression text*,
+because a path built by concatenation is a proxy: `API.fsKey()` expands the
+`tok()` markers, since two evaluations of the same expression are two different
+userdata and keying on identity made the write and the read miss each other.
+
+Verified: `RideAPet` and `JumpForAnimals` still come out byte-identical.
+
 ### Stability: what actually moved, and what fixed it
 
 `RideAPet`, `StealAnEggg`, `ChilliLibraryEngine` and `PrivateServer` were stable

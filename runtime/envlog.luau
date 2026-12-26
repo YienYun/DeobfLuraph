@@ -4878,7 +4878,36 @@ E.fireclickdetector = function(...) emit({ text = "fireclickdetector(" .. fmtArg
 -- canned filesystem: CFG.readfile_map = { [path] = content } answers executor
 -- file reads exactly (Luarmor verifies its CDN cache with readfile() == fresh
 -- text; a proxy answer fails that check and kicks with a State code)
+-- A path is usually built out of a proxy ("Teddy Hub/" .. player.Name .. ".json").
+-- Concatenation with a proxy answers an expression proxy carrying tok() markers,
+-- and two evaluations of the same expression are two different userdata with two
+-- different ids -- so keying on identity made the write and the read miss each
+-- other and Teddy's hub stopped at "no such file" one frame after writing it.
+-- Key on the expanded text, which is the string the call prints as. It lives on
+-- API because this chunk already sits at Luau's 200-local limit.
+function API.fsKey(p)
+        if not isP(p) then return R.tostring(p) end
+        local t = INFO[p].text or ""
+        for _ = 1, 6 do
+                local hit = 0
+                t = R.gsub(t, "\1(%d+)\2", function(id)
+                        hit += 1
+                        local q = BYID[R.tonumber(id)]
+                        if not q then return "nil" end
+                        return INFO[q].text or ("unknown" .. R.tostring(id))
+                end)
+                if hit == 0 then break end
+        end
+        return t
+end
+
+-- an executor's filesystem has to round-trip: a hub that saves its defaults
+-- and reads them straight back is the commonest shape there is, and answering
+-- the read with a proxy made Teddy's hub stop at "Invalid settings" before it
+-- had run a hundredth of itself. Writes land here and reads find them.
 E.isfile = function(p)
+        p = API.fsKey(p)
+        if CFG.fs and CFG.fs[p] ~= nil then comment("isfile(" .. fmt(p) .. ") -> true (written this run)"); return true end
         if CFG.readfile_map and CFG.readfile_map[p] then comment("isfile(" .. fmt(p) .. ") -> true"); return true end
         -- the .json cache probe is the last engine call before Luarmor's auth
         -- signature is computed: arm the call-log probe here (the fingerprint
@@ -4890,6 +4919,15 @@ E.isfile = function(p)
         comment("isfile(" .. fmt(p) .. ") -> false"); return false
 end
 E.isfolder = function(p)
+        p = API.fsKey(p)
+        if CFG.dirs and CFG.dirs[p] then comment("isfolder(" .. fmt(p) .. ") -> true (made this run)"); return true end
+        if CFG.fs then
+                for fp in R.next, CFG.fs do
+                        if R.sub(fp, 1, #p + 1) == p .. "/" then
+                                comment("isfolder(" .. fmt(p) .. ") -> true (written this run)"); return true
+                        end
+                end
+        end
         if CFG.readfile_map then
                 for fp in R.next, CFG.readfile_map do
                         if R.sub(fp, 1, #p + 1) == p .. "/" then
@@ -4900,6 +4938,11 @@ E.isfolder = function(p)
         comment("isfolder(" .. fmt(p) .. ") -> false"); return false
 end
 E.readfile = function(p)
+        p = API.fsKey(p)
+        if CFG.fs and CFG.fs[p] ~= nil then
+                comment("readfile(" .. fmt(p) .. ") -> " .. #CFG.fs[p] .. " bytes written this run")
+                return CFG.fs[p]
+        end
         if CFG.readfile_map and CFG.readfile_map[p] then
                 comment("readfile(" .. fmt(p) .. ") -> canned " .. #CFG.readfile_map[p] .. " bytes")
                 -- the cache-integrity read happens right before the auth
@@ -4910,14 +4953,58 @@ E.readfile = function(p)
                 end
                 return CFG.readfile_map[p]
         end
-        return callP("readfile(" .. fmt(p) .. ")", "contents", "string")
+        -- A real executor raises here: readfile() of a path that is not there is
+        -- an error, not a value. Answering with a proxy instead looked harmless
+        -- and was not -- Teddy's hub decoded "the settings", got a userdata back
+        -- from JSONDecode and died on string.sub(userdata), three call frames
+        -- away from the read that caused it. Raising puts the failure where the
+        -- hub expects it: in the pcall around "load my settings".
+        comment("readfile(" .. fmt(p) .. ") -> error (no such file)")
+        R.error("readfile: no such file or directory", 0)
 end
-E.writefile = function(p, c) emit({ text = "writefile(" .. fmt(p) .. ", " .. fmt(c) .. ")" }) end
-E.appendfile = function(p, c) emit({ text = "appendfile(" .. fmt(p) .. ", " .. fmt(c) .. ")" }) end
-E.makefolder = function(p) emit({ text = "makefolder(" .. fmt(p) .. ")" }) end
-E.delfile = function(p) emit({ text = "delfile(" .. fmt(p) .. ")" }) end
-E.delfolder = function(p) emit({ text = "delfolder(" .. fmt(p) .. ")" }) end
-E.listfiles = function(p) return {} end
+E.writefile = function(p, c)
+        p = API.fsKey(p)
+        emit({ text = "writefile(" .. fmt(p) .. ", " .. fmt(c) .. ")" })
+        CFG.fs = CFG.fs or {}
+        CFG.fs[p] = R.tostring(c)
+end
+E.appendfile = function(p, c)
+        p = API.fsKey(p)
+        emit({ text = "appendfile(" .. fmt(p) .. ", " .. fmt(c) .. ")" })
+        CFG.fs = CFG.fs or {}
+        CFG.fs[p] = (CFG.fs[p] or "") .. R.tostring(c)
+end
+E.makefolder = function(p)
+        p = API.fsKey(p)
+        emit({ text = "makefolder(" .. fmt(p) .. ")" })
+        CFG.dirs = CFG.dirs or {}
+        CFG.dirs[p] = true
+end
+E.delfile = function(p)
+        p = API.fsKey(p)
+        emit({ text = "delfile(" .. fmt(p) .. ")" })
+        if CFG.fs then CFG.fs[p] = nil end
+end
+E.delfolder = function(p)
+        p = API.fsKey(p)
+        emit({ text = "delfolder(" .. fmt(p) .. ")" })
+        if CFG.dirs then CFG.dirs[p] = nil end
+        if CFG.fs then
+                for fp in R.next, CFG.fs do
+                        if R.sub(fp, 1, #p + 1) == p .. "/" then CFG.fs[fp] = nil end
+                end
+        end
+end
+E.listfiles = function(p)
+        p = API.fsKey(p)
+        local out = {}
+        if CFG.fs then
+                for fp in R.next, CFG.fs do
+                        if R.sub(fp, 1, #p + 1) == p .. "/" or R.sub(fp, 1, #p + 1) == p then R.insert(out, fp) end
+                end
+        end
+        return out
+end
 E.getconnections = function(sig) return {} end
 E.gethui = function() return callP("gethui()", "hui") end
 E.cloneref = function(x) return x end

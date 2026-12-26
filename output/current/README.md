@@ -33,7 +33,8 @@ a single script, and neither lifts like the Chilli set.
 | file | lines | obfuscator | what it is |
 |---|---|---|---|
 | `BlossomLoader.luau` | 33 | Luraph v14.9 | **complete**: the sample is a loader. Lifted, it is the two `loadstring(game:HttpGet(...))()` calls and the UI tabs it builds |
-| `BlossomCore.luau` | 46 | Luraph v14.9 | **partial**: the cheat itself (1.1 MB) fetched by that loader. The lift decodes the global setup (`FARM_RANGE`, `Root`, the service handles, the flags) and stops at `numeric for with symbolic bounds` at `0:2216` |
+| `BlossomCore2.luau` | 5,375 | Luraph v14.9 | **the usable one**: `core2` from the same repo, 43 functions, byte-identical on re-run. Same cheat, a build whose dispatch the v14 model follows |
+| `BlossomCore.luau` | 46 | Luraph v14.9 | **partial**: the file the loader actually fetches (1.1 MB). The lift decodes the global setup (`FARM_RANGE`, `Root`, the service handles, the flags) and stops at `numeric for with symbolic bounds` at `0:2216` |
 | `DiepvyBloxFruits.luau` | 17 | Luraph v15 | **partial**: 2.8 MB, 0.80 detection confidence. The run gets as far as `getrawmetatable(game)` and stops at `instruction keeps re-decoding itself` (`161:109`) |
 
 The chain for Blossom is three files, not one:

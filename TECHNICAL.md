@@ -848,10 +848,19 @@ zero bytes. They are two different walls:
 
 **v14.9: `numeric for with symbolic bounds` (`luasym.py:1154`).** The decoded
 top-level of `core.luau` is straight-line global setup and the lift follows it
-for 46 statements, then meets `for i = a, b` where the bounds are proxies and
-the interpreter has no value for them. `_need_jreg(a, b, c)` asks the walk for a
-register domain and gets none. Everything past that point is un-decoded, so the
-46 lines are the real beginning of the script and nothing after it.
+for 46 statements, then meets `for i = <int>, <symbolic>, <int>`. Probing the
+node (`DEVIRT_SYM_DEBUG`) shows which of the three bounds is unknown: the lower
+bound and the step are plain numbers, the *upper* bound is a `Bin("Sub")` over
+values the walk cannot resolve, so the trip count is unknown and the interpreter
+cannot replay the loop. Everything past that point is un-decoded, so the 46
+lines are the real beginning of the script and nothing after it.
+
+The wall is **build-specific, not version-specific**: `core2` -- the same cheat,
+same repo, same v14.9 -- lifts to 5,375 lines with 43 functions and comes out
+byte-identical on re-run. So a sample failing here says nothing about the
+version; the same obfuscator can produce a build the model follows and a build it
+does not. The difference shows up as 46 lines versus 5,375, which is why the
+delivered set now carries both.
 
 **v15: `instruction keeps re-decoding itself` (`stepper.py:791`).** The stepper
 tries a self-modifying instruction eight times; if the decode is still moving on
